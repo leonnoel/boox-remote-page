@@ -110,10 +110,42 @@ Any assistant that can open URLs should work, and so does opening the link yours
 - **BOOX:** turn off **Auto freeze** for KOReader (Settings → Apps). Otherwise BOOX can
   disable KOReader right after install and when it's in the background.
 - Keep **Wi-Fi** on while reading.
-- When the device sleeps, Android pauses KOReader and messages wait until it wakes.
-  To keep it listening, use KOReader's menu → gear tab → **Screen → Screen timeout →
-  Keep screen on**. E-ink uses almost no power to show a page, but the processor and
-  Wi-Fi stay awake, so the battery drains faster.
+- When the device sleeps, Android pauses KOReader, so the plugin alone can't hear
+  messages. Install the waker app (next step) to wake the device when one arrives.
+
+### 6. Wake from sleep (optional)
+
+`waker/` is a small Android app that keeps one idle connection to your relay. When a
+message arrives it turns the screen on, clears the lock screen and opens KOReader, even if
+KOReader was closed; the plugin then opens the book. The device sleeps normally in between.
+
+Download `waker.apk` from the [latest release](https://github.com/leonnoel/boox-remote-page/releases/latest)
+into the `waker/` folder, then run the installer again:
+
+```sh
+./install.sh        # installs the waker with your relay and topic, and grants its permissions
+```
+
+To build the APK yourself instead (no Gradle needed):
+
+```sh
+brew install openjdk@17 && brew install --cask android-commandlinetools
+sdkmanager "platforms;android-33" "build-tools;34.0.0"
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH="/opt/homebrew/opt/openjdk@17/bin:$PATH"
+waker/build.sh      # builds waker/waker.apk
+```
+
+Without adb, install the APK by hand, open **Remote page waker**, and enter your relay address
+and topic. It still needs one adb command to be allowed to open KOReader from the background:
+`adb shell appops set org.booxremotepage.waker SYSTEM_ALERT_WINDOW allow`.
+
+Then, on the device:
+
+- **BOOX:** turn off **Auto freeze** for both *Remote page waker* and KOReader.
+- Turn off KOReader's **Keep screen on** (gear tab → Screen → Screen timeout) and set a
+  system screen timeout, or the device never goes back to sleep.
+- Don't set a PIN or password: the waker can't get past one.
+- Keep Wi-Fi on during sleep.
 
 ## Using it
 
@@ -126,8 +158,9 @@ Any assistant that can open URLs should work, and so does opening the link yours
 
 ## Limitations
 
-- KOReader has to be open, in a book or the file browser. If it's closed or the device
-  sleeps, messages wait for up to 10 minutes and are applied when KOReader is back.
+- Without the waker app, KOReader has to be open, in a book or the file browser. If it's
+  closed or the device sleeps, messages wait for up to 10 minutes and are applied when
+  KOReader is back.
 - Messages take up to about 10 seconds to arrive, longer right after Wi-Fi reconnects.
 - Number-only jumps are estimates. They can be off by several pages, especially near the
   start of a book, until you send a message with the first words.
@@ -141,7 +174,11 @@ Any assistant that can open URLs should work, and so does opening the link yours
   subprocess so a slow connection can't freeze the reader.
 - `relay/` is a Cloudflare Worker with one Durable Object (SQLite) per topic. It keeps the
   last 100 messages for 12 hours. Endpoints: `GET|POST /<topic>/publish?message=…` (also
-  `/send`, `/trigger`) and `GET /<topic>/json?poll=1&since=<unix time|message id|all>`.
+  `/send`, `/trigger`), `GET /<topic>/json?poll=1&since=<unix time|message id|all>`, and a
+  WebSocket at `/<topic>/ws` for the waker app.
+- `waker/` is a dependency-free Java app: a foreground service with a WebSocket and a
+  5-minute heartbeat alarm. BOOX firmware only allows wake-ups tagged as hardware keys, so
+  the app's wake lock uses the `android.policy:WAKEKEY` tag.
 
 ## License
 

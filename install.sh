@@ -30,4 +30,22 @@ fi
 
 adb shell mkdir -p /sdcard/koreader/plugins
 adb push remotepage.koplugin /sdcard/koreader/plugins/
-echo "Installed. Restart KOReader (Menu > Exit, then reopen) to load the plugin."
+echo "Installed the plugin. Restart KOReader (Menu > Exit, then reopen) to load it."
+
+# Optional: the waker app, which wakes a sleeping device when a message arrives.
+if [ -f waker/waker.apk ]; then
+    waker=org.booxremotepage.waker
+    server=$(sed -n 's/^ *server *= *"\(.*\)".*/\1/p' "$config")
+    topic=$(sed -n 's/^ *topic *= *"\(.*\)".*/\1/p' "$config")
+    adb install -r waker/waker.apk
+    # BOOX freezes newly installed apps.
+    adb shell pm enable "$waker" >/dev/null
+    adb shell pm grant "$waker" android.permission.POST_NOTIFICATIONS
+    # Lets the waker open KOReader from the background.
+    adb shell appops set "$waker" SYSTEM_ALERT_WINDOW allow
+    adb shell dumpsys deviceidle whitelist "+$waker" >/dev/null
+    adb shell am start -n "$waker/.SetupActivity" --es server "$server" --es topic "$topic" >/dev/null
+    echo "Installed the waker app and started it."
+else
+    echo "Skipped the waker app (build it with waker/build.sh to wake the device from sleep)."
+fi

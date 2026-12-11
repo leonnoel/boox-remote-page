@@ -4,3 +4,6 @@ node_modules/
 .wrangler/
 # Your relay address and secret topic.
 remotepage.koplugin/config.lua
+waker/build/
+waker/waker.keystore
+*.idsig

@@ -470,6 +470,7 @@ end
 
 -- Opens file, then finishes the request in the new reader's onReaderReady.
 function RemotePage:openBook(file, request)
+    logger.info("RemotePage: opening", file)
     self.settings.pending = {
         file = ffiutil.realpath(file) or file,
         page = request.page,
@@ -492,6 +493,7 @@ function RemotePage:handleMessage(text)
         logger.info("RemotePage: ignoring message without a page number or book:", text)
         return
     end
+    logger.info("RemotePage: handling message:", text)
     if request.book then
         local file = self:findBook(request.book)
         if not file then

@@ -3,6 +3,7 @@
 // Supports the subset of the ntfy.sh API the plugin and a chat assistant use:
 //   GET|POST|PUT /<topic>/publish?message=...   (aliases: /send, /trigger)
 //   GET          /<topic>/json?poll=1&since=<unix time|message id|all>
+//   GET          /<topic>/ws?since=<unix time>   (WebSocket; one JSON event per message)
 // Each topic is a Durable Object holding its recent messages in SQLite, so a
 // message is readable everywhere the moment it's published. The topic name
 // is the only secret: anyone who knows it can publish and read.
@@ -21,6 +22,34 @@ export class Topic extends DurableObject {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, time INTEGER NOT NULL, message TEXT NOT NULL)",
     );
+    // Answer the waker app's heartbeat without waking this object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  // WebSocket subscription, used by the waker app on the e-reader. Sockets are
+  // hibernated, so an idle connection costs nothing between messages.
+  async fetch(request) {
+    const url = new URL(request.url);
+    const topic = url.pathname.split("/").filter(Boolean)[0];
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    const since = url.searchParams.get("since") ?? "";
+    if (/^\d+$/.test(since)) {
+      // Catch up on anything published while the client was disconnected.
+      const rows = this.sql
+        .exec("SELECT id, time, message FROM messages WHERE time > ? ORDER BY time, rowid", Number(since))
+        .toArray();
+      for (const row of rows) server.send(JSON.stringify(toEvent(topic, row)));
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  webSocketMessage() {}
+
+  webSocketClose(ws, code) {
+    try {
+      ws.close(code === 1005 || code === 1006 ? 1000 : code);
+    } catch {}
   }
 
   publish(topic, message) {
@@ -32,7 +61,13 @@ export class Topic extends DurableObject {
       "DELETE FROM messages WHERE id NOT IN (SELECT id FROM messages ORDER BY time DESC LIMIT ?)",
       MAX_STORED_MESSAGES,
     );
-    return toEvent(topic, { id, time: now, message });
+    const event = toEvent(topic, { id, time: now, message });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(JSON.stringify(event));
+      } catch {}
+    }
+    return event;
   }
 
   poll(topic, since) {
@@ -100,6 +135,13 @@ export default {
       return new Response(events.map((e) => JSON.stringify(e) + "\n").join(""), {
         headers: { "Content-Type": "application/x-ndjson" },
       });
+    }
+
+    if (action === "ws" && request.method === "GET") {
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return json({ error: "expected a WebSocket upgrade" }, 426);
+      }
+      return stub.fetch(request);
     }
 
     return json({ error: "not found" }, 404);
