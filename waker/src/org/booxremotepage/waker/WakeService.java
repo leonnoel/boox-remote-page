@@ -35,7 +35,6 @@ public class WakeService extends Service {
     private static final String WAKE_TAG = "android.policy:WAKEKEY";
     private static final long HEARTBEAT_MS = 5 * 60 * 1000;
     private static final long PONG_TIMEOUT_MS = 10_000;
-    private static final long MAX_MESSAGE_AGE_S = 600;
     private static final long MAX_RETRY_MS = 60_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -105,11 +104,8 @@ public class WakeService extends Service {
         while (running) {
             RelaySocket relay = new RelaySocket();
             try {
-                long since = Config.prefs(this).getLong("last_time", 0);
-                if (since == 0) {
-                    since = System.currentTimeMillis() / 1000;
-                    Config.prefs(this).edit().putLong("last_time", since).apply();
-                }
+                // The relay replays what was published after this message while we were away.
+                String since = Config.prefs(this).getString("last_id", "");
                 relay.connect(Config.server(this) + "/" + Config.topic(this) + "/ws?since=" + since);
                 socket = relay;
                 lastReceived = SystemClock.elapsedRealtime();
@@ -138,21 +134,14 @@ public class WakeService extends Service {
     }
 
     private void onMessage(String text) {
-        long time;
         String id;
         try {
-            JSONObject event = new JSONObject(text);
-            time = event.getLong("time");
-            id = event.optString("id");
+            id = new JSONObject(text).getString("id");
         } catch (Exception e) {
             return;
         }
-        // The relay replays recent messages on reconnect: skip ones already handled.
-        long last = Config.prefs(this).getLong("last_time", 0);
-        if (time < last) return;
-        if (time == last && id.equals(Config.prefs(this).getString("last_id", ""))) return;
-        Config.prefs(this).edit().putLong("last_time", time).putString("last_id", id).apply();
-        if (System.currentTimeMillis() / 1000 - time > MAX_MESSAGE_AGE_S) return;
+        if (id.equals(Config.prefs(this).getString("last_id", ""))) return;
+        Config.prefs(this).edit().putString("last_id", id).apply();
         Config.setStatus(this, "Woke the reader at " + now());
         Log.i(TAG, "message received, waking");
         wake();

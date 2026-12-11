@@ -130,8 +130,9 @@ To build the APK yourself instead (no Gradle needed):
 
 ```sh
 brew install openjdk@17 && brew install --cask android-commandlinetools
+export JAVA_HOME="$(brew --prefix openjdk@17)" PATH="$(brew --prefix openjdk@17)/bin:$PATH"
+export ANDROID_HOME="$(brew --prefix)/share/android-commandlinetools"
 sdkmanager "platforms;android-33" "build-tools;34.0.0"
-export JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH="/opt/homebrew/opt/openjdk@17/bin:$PATH"
 waker/build.sh      # builds waker/waker.apk
 ```
 
@@ -175,7 +176,7 @@ Then, on the device:
 - `relay/` is a Cloudflare Worker with one Durable Object (SQLite) per topic. It keeps the
   last 100 messages for 12 hours. Endpoints: `GET|POST /<topic>/publish?message=…` (also
   `/send`, `/trigger`), `GET /<topic>/json?poll=1&since=<unix time|message id|all>`, and a
-  WebSocket at `/<topic>/ws` for the waker app.
+  WebSocket at `/<topic>/ws?since=<message id>` for the waker app.
 - `waker/` is a dependency-free Java app: a foreground service with a WebSocket and a
   5-minute heartbeat alarm. BOOX firmware only allows wake-ups tagged as hardware keys, so
   the app's wake lock uses the `android.policy:WAKEKEY` tag.

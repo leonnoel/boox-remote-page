@@ -40,11 +40,15 @@ if [ -f waker/waker.apk ]; then
     adb install -r waker/waker.apk
     # BOOX freezes newly installed apps.
     adb shell pm enable "$waker" >/dev/null
-    adb shell pm grant "$waker" android.permission.POST_NOTIFICATIONS
+    # Only exists on Android 13+.
+    adb shell pm grant "$waker" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
     # Lets the waker open KOReader from the background.
     adb shell appops set "$waker" SYSTEM_ALERT_WINDOW allow
     adb shell dumpsys deviceidle whitelist "+$waker" >/dev/null
-    adb shell am start -n "$waker/.SetupActivity" --es server "$server" --es topic "$topic" >/dev/null
+    case "$server$topic" in
+        *\'*) echo "The relay address and topic can't contain a single quote."; exit 1 ;;
+    esac
+    adb shell "am start -n $waker/.SetupActivity --es server '$server' --es topic '$topic'" >/dev/null
     echo "Installed the waker app and started it."
 else
     echo "Skipped the waker app (build it with waker/build.sh to wake the device from sleep)."

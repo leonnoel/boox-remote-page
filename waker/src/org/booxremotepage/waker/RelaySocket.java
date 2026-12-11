@@ -55,7 +55,7 @@ final class RelaySocket {
         random.nextBytes(key);
         String path = uri.getRawPath() + (uri.getRawQuery() != null ? "?" + uri.getRawQuery() : "");
         String request = "GET " + path + " HTTP/1.1\r\n"
-                + "Host: " + host + "\r\n"
+                + "Host: " + host + (uri.getPort() > 0 ? ":" + uri.getPort() : "") + "\r\n"
                 + "Upgrade: websocket\r\n"
                 + "Connection: Upgrade\r\n"
                 + "Sec-WebSocket-Key: " + Base64.getEncoder().encodeToString(key) + "\r\n"
@@ -115,6 +115,7 @@ final class RelaySocket {
                 continue;
             }
             if (opcode == 0xA) continue;
+            if (message.size() + payload.length > MAX_FRAME_BYTES) throw new IOException("message too large");
             message.write(payload);
             if ((first & 0x80) != 0) return message.toString("UTF-8");
         }
